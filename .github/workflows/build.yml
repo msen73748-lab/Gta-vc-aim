@@ -1,0 +1,38 @@
+name: build
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare source
+        run: |
+          # ถ้าไฟล์หลักชื่ออื่น ให้ปรับตรงนี้
+          ls -la
+          # ถ้าคุณวาง all-in-one ไว้ชื่ออื่น ให้ rename เป็น main.cpp
+          if [ -f VCFreeAim_full.cpp ]; then mv VCFreeAim_full.cpp main.cpp; fi
+          if [ -f all_in_one.cpp ]; then mv all_in_one.cpp main.cpp; fi
+          ls -la *.cpp || true
+
+      - name: Clone AML headers
+        run: git clone --depth 1 https://github.com/RusJJ/AndroidModLoader aml
+
+      - name: Build with NDK clang
+        run: |
+          BIN=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          mkdir -p out/armeabi-v7a
+
+          F="-std=c++17 -O2 -shared -fPIC -static-libstdc++ -Iaml"
+
+          # 32-bit (armeabi-v7a) - ตัวหลักที่ใช้กับ VC 1.09
+          $BIN/armv7a-linux-androideabi21-clang++ $F main.cpp -llog -ldl -o out/armeabi-v7a/libVCFreeAim.so
+
+          echo "=== Build result ==="
+          ls -la out/armeabi-v7a/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VCFreeAim
+          path: out
