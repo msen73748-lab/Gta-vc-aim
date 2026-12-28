@@ -1,0 +1,100 @@
+name: Build VCFreeAim
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Download AML mod template (headers)
+      run: |
+        wget -O AML_src.zip https://github.com/RusJJ/AndroidModLoader/archive/refs/heads/main.zip
+        unzip -q AML_src.zip
+        mkdir -p include
+        # คัดลอก header ของ AML
+        cp -r AndroidModLoader-main/mod/include/* include/ 2>/dev/null || true
+        cp -r AndroidModLoader-main/include/* include/ 2>/dev/null || true
+        # สำรองไว้ในโฟลเดอร์ mod ด้วย
+        cp -r AndroidModLoader-main/mod ./mod 2>/dev/null || true
+        echo "=== Headers found ==="
+        find include -name "amlmod.h" || echo "amlmod.h not found yet"
+        ls -la include/ || true
+
+    - name: Setup Android NDK
+      uses: nttld/setup-ndk@v1
+      id: setup-ndk
+      with:
+        ndk-version: r25c
+        add-to-path: true
+
+    - name: Create Android.mk + Application.mk
+      run: |
+        echo "=== Source files in repo ==="
+        find . -name "*.cpp" -not -path "./AndroidModLoader-main/*" | head -20
+
+        cat > Android.mk << 'EOF'
+LOCAL_PATH := $(call my-dir)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE     := VCFreeAim
+
+# ถ้าไฟล์อยู่ที่ root ชื่อ main.cpp
+LOCAL_SRC_FILES  := main.cpp
+
+# ถ้าคุณวางไว้ใน src/ ให้ใช้บรรทัดนี้แทน (และลบบรรทัดบน)
+# LOCAL_SRC_FILES  := src/main.cpp
+
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/include $(LOCAL_PATH)/mod $(LOCAL_PATH)/mod/include
+LOCAL_LDLIBS     := -llog -ldl
+LOCAL_CFLAGS     := -std=c++17 -fvisibility=hidden -O2 -DAML32
+LOCAL_CPPFLAGS   := -std=c++17 -fvisibility=hidden -O2 -DAML32
+LOCAL_CPP_FEATURES := rtti exceptions
+
+include $(BUILD_SHARED_LIBRARY)
+EOF
+
+        cat > Application.mk << 'EOF'
+APP_ABI := armeabi-v7a
+APP_PLATFORM := android-21
+APP_STL := c++_static
+APP_CPPFLAGS += -std=c++17 -frtti -fexceptions
+EOF
+
+        echo "=== Android.mk created ==="
+        cat Android.mk
+
+    - name: Build
+      run: |
+        export NDK=${{ steps.setup-ndk.outputs.ndk-path }}
+        echo "NDK = $NDK"
+        $NDK/ndk-build \
+          NDK_PROJECT_PATH=. \
+          APP_BUILD_SCRIPT=./Android.mk \
+          NDK_APPLICATION_MK=./Application.mk \
+          NDK_DEBUG=0 \
+          -j$(nproc)
+
+    - name: Show result
+      run: |
+        echo "=== Looking for .so ==="
+        find . -name "*.so" -type f
+        ls -la libs/armeabi-v7a/ 2>/dev/null || echo "No libs folder"
+        ls -la obj/local/armeabi-v7a/ 2>/dev/null || echo "No obj folder"
+
+    - name: Upload .so
+      uses: actions/upload-artifact@v4
+      with:
+        name: VCFreeAim-so
+        path: |
+          libs/armeabi-v7a/*.so
+          obj/local/armeabi-v7a/*.so
+        if-no-files-found: warn
